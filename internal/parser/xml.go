@@ -255,10 +255,8 @@ type Service struct {
 	// 1 = hint available (check specific service type fields)
 	StatusHint int `xml:"status_hint"`
 
-	// Monitor indicates monitoring state
-	// 0 = not monitored
-	// 1 = monitored
-	// 2 = initializing
+	// Monitor is Monit's monitor-state bitmask:
+	// 0=off, 1=on, 2=init, 4=waiting (OR-combined; e.g. every-N skipped cycle → 4)
 	Monitor int `xml:"monitor"`
 
 	// MonitorMode indicates the monitoring mode
@@ -315,6 +313,10 @@ type Service struct {
 
 	// Filesystem fields (for type 0 - filesystem services)
 	// These are directly in the <service> element, not nested
+	// Path is the configured mount/device path. Monit HTML shows it, but
+	// collector XML from Monit 6.x often omits <path>; keep the field for
+	// when it is present (and for agents that name the service after the path).
+	Path     *string                   `xml:"path,omitempty"`
 	FSType   *string                   `xml:"fstype,omitempty"`
 	FSFlags  *string                   `xml:"fsflags,omitempty"`
 	FSMode   *string                   `xml:"mode,omitempty"`
@@ -926,6 +928,7 @@ type ServiceXML struct {
 	Checksum   *FileChecksum   `xml:"checksum,omitempty"`   // File checksum
 
 	// Filesystem-specific fields
+	Path     *string           `xml:"path,omitempty"`    // Mount/device path (often absent in collector XML)
 	FSType   *string           `xml:"fstype,omitempty"`  // Filesystem type
 	FSFlags  *string           `xml:"fsflags,omitempty"` // Filesystem flags
 	Block    *FilesystemBlock  `xml:"block,omitempty"`   // Filesystem blocks
@@ -980,6 +983,7 @@ func (sx *ServiceXML) ToService() Service {
 
 	switch sx.Type {
 	case 0: // Filesystem
+		s.Path = sx.Path
 		s.FSType = sx.FSType
 		s.FSFlags = sx.FSFlags
 		s.FSMode = sx.Mode // Mode goes to FSMode for filesystem

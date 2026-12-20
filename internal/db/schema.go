@@ -24,6 +24,7 @@ import (
 	"database/sql" // SQL database interface (works with any SQL database)
 	"fmt"          // Formatted I/O
 	"log"          // Logging
+	"strings"
 	"time"         // Connection pool lifetime
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver, registers as "sqlite"
@@ -728,6 +729,30 @@ const (
 		ON host_hostgroups(hostgroup_id);`
 )
 
+// connString returns the DSN for dbPath with per-connection settings.
+//
+// PRAGMA statements run with db.Exec apply to one pooled connection only, so
+// connections the pool opens later (concurrent collector posts, alert flush)
+// would silently miss them. The driver applies _pragma parameters to every
+// new connection.
+//
+//   - busy_timeout: wait up to 5s for the write lock instead of failing.
+//   - journal_mode=WAL: readers don't block the writer.
+//   - synchronous=NORMAL: safe under WAL (an OS crash loses only the latest
+//     transactions, never corrupts the file).
+//   - cache_size: negative means KB, here ~8MB.
+//   - foreign_keys: referential integrity and ON DELETE CASCADE.
+//   - _txlock=immediate: every transaction takes the write lock at BEGIN.
+//     All of cmonit's transactions write; with the default deferred BEGIN a
+//     transaction that reads and then writes fails at once with SQLITE_BUSY
+//     if another writer committed in between, and busy_timeout cannot help.
+func connString(dbPath string) string {
+	path := strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(dbPath)
+	return "file:" + path + "?_txlock=immediate" +
+		"&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)" +
+		"&_pragma=cache_size(-8000)&_pragma=foreign_keys(1)"
+}
+
 // InitDB initializes the database and creates all tables.
 //
 // This function:
@@ -759,7 +784,7 @@ func InitDB(dbPath string) (*sql.DB, error) {
 	// Parameters:
 	//   - "sqlite": The driver name registered by modernc.org/sqlite
 	//   - dbPath: The database file path
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sql.Open("sqlite", connString(dbPath))
 	if err != nil {
 		// Failed to open database
 		// This usually means the SQLite driver isn't available
@@ -791,22 +816,6 @@ func InitDB(dbPath string) (*sql.DB, error) {
 	}
 
 	log.Printf("[INFO] Connected to database: %s", dbPath)
-
-	// Enable foreign key constraints
-	//
-	// By default, SQLite doesn't enforce foreign keys!
-	// This pragma (special command) enables them.
-	//
-	// With foreign keys enabled:
-	// - Can't insert a service with invalid host_id
-	// - Can't delete a host that has services (referential integrity)
-	//
-	// This prevents data inconsistencies.
-	_, err = db.Exec("PRAGMA foreign_keys = ON;")
-	if err != nil {
-		db.Close()
-		return nil, fmt.Errorf("failed to enable foreign keys: %w", err)
-	}
 
 	// Create schema_version table first
 	// This must exist before we can check the version
@@ -846,45 +855,6 @@ func InitDB(dbPath string) (*sql.DB, error) {
 			currentVersion, currentSchemaVersion)
 	} else {
 		log.Printf("[INFO] Database schema version %d is up to date", currentVersion)
-	}
-
-	// Enable Write-Ahead Logging (WAL) mode
-	//
-	// WAL improves concurrency:
-	// - Readers don't block writers
-	// - Writers don't block readers
-	// - Only writers block other writers
-	//
-	// Default SQLite mode: readers and writers block each other (slow!)
-	// WAL mode: supports concurrent readers and writers (suitable for web servers)
-	//
-	// Trade-off: Uses two extra files (.db-wal and .db-shm)
-	_, err = db.Exec("PRAGMA journal_mode = WAL;")
-	if err != nil {
-		// WAL not available (very rare)
-		// Log warning but continue (not critical)
-		log.Printf("[WARN] Failed to enable WAL mode: %v", err)
-	}
-
-	// busy_timeout makes SQLite retry for up to 5s instead of immediately
-	// returning SQLITE_BUSY when another connection holds the write lock -
-	// avoids spurious errors under concurrent collector writes.
-	_, err = db.Exec("PRAGMA busy_timeout = 5000;")
-	if err != nil {
-		log.Printf("[WARN] Failed to set busy_timeout: %v", err)
-	}
-
-	// synchronous=NORMAL is safe (not just fast) under WAL: WAL only loses
-	// the most recent transactions on an OS crash, never corrupts the db.
-	_, err = db.Exec("PRAGMA synchronous = NORMAL;")
-	if err != nil {
-		log.Printf("[WARN] Failed to set synchronous mode: %v", err)
-	}
-
-	// cache_size is negative-KB (here ~8MB) rather than a page count.
-	_, err = db.Exec("PRAGMA cache_size = -8000;")
-	if err != nil {
-		log.Printf("[WARN] Failed to set cache_size: %v", err)
 	}
 
 	// Cap the connection pool. SQLite serializes writers regardless of pool

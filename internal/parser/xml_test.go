@@ -149,3 +149,13 @@ func TestParseMonitEvent(t *testing.T) {
 		})
 	}
 }
+
+// A service with "every N cycles" reports monitor|=4 while its check is skipped.
+func TestMonitorWaitingBitStripped(t *testing.T) {
+	for raw, want := range map[int]int{0: 0, 1: 1, 2: 2, 5: 1, 6: 2} {
+		sx := ServiceXML{Monitor: raw}
+		if got := sx.ToService().Monitor; got != want {
+			t.Errorf("monitor %d -> %d, want %d", raw, got, want)
+		}
+	}
+}

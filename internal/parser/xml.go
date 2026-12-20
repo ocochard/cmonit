@@ -290,6 +290,7 @@ type Service struct {
 	// 0 = not monitored
 	// 1 = monitored
 	// 2 = initializing
+	// The agent's Waiting bit (0x4) is stripped at parse time, see ToService.
 	Monitor int `xml:"monitor"`
 
 	// MonitorMode indicates the monitoring mode
@@ -919,6 +920,9 @@ func (s *Service) StatusMessage() string {
 // but different service types (file, filesystem, process) use the same
 // field names for different purposes. This proxy captures all flat fields,
 // then ToService() converts them to the correct nested structure based on Type.
+// monitorWaiting is Monit's Monitor_Waiting flag in <monitor>.
+const monitorWaiting = 0x4
+
 // ServiceEvent is one entry of a service's <errors> list: a Monit event type
 // that is not in the succeeded state. State: 1 failed, 2 changed.
 // Present only when the agent sends <errors> (Monit 6.1 and later).
@@ -996,7 +1000,10 @@ func (sx *ServiceXML) ToService() Service {
 		CollectedUsec: sx.CollectedUsec,
 		Status:        sx.Status,
 		StatusHint:    sx.StatusHint,
-		Monitor:       sx.Monitor,
+		// <monitor> is a bitmask: Monit ORs in Monitor_Waiting (0x4) for a
+		// service with "every" whose check is skipped this cycle, giving 4..6.
+		// Waiting is not a monitoring state, so keep the 0/1/2 value.
+		Monitor:       sx.Monitor &^ monitorWaiting,
 		MonitorMode:   sx.MonitorMode,
 		OnReboot:      sx.OnReboot,
 		PendingAction: sx.PendingAction,

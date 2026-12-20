@@ -80,3 +80,45 @@ func TestMigrateV18AddsEventColumns(t *testing.T) {
 		t.Fatalf("version = %d", v)
 	}
 }
+
+func TestStoreSystemMetricsOptionalStealAndPaging(t *testing.T) {
+	d, err := InitDB(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	steal := 4.5
+	for _, tc := range []struct {
+		host   string
+		steal  *float64
+		paging *parser.PagingUsage
+		want   int
+	}{
+		{"with", &steal, &parser.PagingUsage{In: 3, Out: 8}, 3},
+		{"without", nil, nil, 0},
+	} {
+		st := statusWithEvents()
+		st.Server.ID = tc.host
+		st.Server.LocalHostname = tc.host
+		st.Services = []parser.Service{{
+			Name: "sys", Type: 5, Monitor: 1, CollectedSec: 1700000000,
+			System: &parser.SystemMetrics{CPU: parser.CPUUsage{Steal: tc.steal}, Paging: tc.paging},
+		}}
+		if err := StoreMonitStatus(d, st); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		d.QueryRow(`SELECT COUNT(*) FROM metric_series WHERE host_id = ? AND
+			((metric_type = 'cpu' AND metric_name = 'steal') OR metric_type = 'paging')`, tc.host).Scan(&n)
+		if n != tc.want {
+			t.Errorf("%s: series = %d, want %d", tc.host, n, tc.want)
+		}
+	}
+
+	var v float64
+	d.QueryRow(`SELECT value FROM latest_metrics WHERE host_id = 'with' AND metric_type = 'paging' AND metric_name = 'out'`).Scan(&v)
+	if v != 8 {
+		t.Errorf("latest paging out = %v, want 8", v)
+	}
+}

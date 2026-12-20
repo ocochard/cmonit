@@ -257,7 +257,7 @@
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                             <div class="bg-gray-50 p-4 rounded">
                                 <h4 class="text-sm font-semibold text-gray-700 mb-2">System Load</h4>
                                 <div style="position: relative; height: 200px;">
@@ -274,6 +274,12 @@
                                 <h4 class="text-sm font-semibold text-gray-700 mb-2">Memory Usage</h4>
                                 <div style="position: relative; height: 200px;">
                                     <canvas id="memory-chart-{{$host.ID}}"></canvas>
+                                </div>
+                            </div>
+                            <div class="bg-gray-50 p-4 rounded">
+                                <h4 class="text-sm font-semibold text-gray-700 mb-2">Swap Paging</h4>
+                                <div style="position: relative; height: 200px;">
+                                    <canvas id="paging-chart-{{$host.ID}}"></canvas>
                                 </div>
                             </div>
                         </div>
@@ -342,6 +348,7 @@
             updateLoadChart(hostId, metricsByType.load || {});
             updateCPUChart(hostId, metricsByType.cpu || {});
             updateMemoryChart(hostId, metricsByType.memory || {});
+            updatePagingChart(hostId, metricsByType.paging || {});
 
         } catch (error) {
             console.error('Failed to load metrics:', error);
@@ -420,6 +427,12 @@
 
         const user = cpuMetrics.user || { timestamps: [], values: [] };
         const system = cpuMetrics.system || { timestamps: [], values: [] };
+        // Steal appears only after the agent first reports it, so align it to
+        // the user series by timestamp rather than by index.
+        const stealByTs = new Map();
+        if (cpuMetrics.steal) {
+            cpuMetrics.steal.timestamps.forEach((t, i) => stealByTs.set(t, cpuMetrics.steal.values[i]));
+        }
 
         const chartKey = `cpu-${hostId}`;
         if (charts[chartKey]) {
@@ -444,7 +457,15 @@
                         borderColor: 'rgb(168, 85, 247)',
                         backgroundColor: 'rgba(168, 85, 247, 0.1)',
                         tension: 0.4
-                    }
+                    },
+                    // Steal exists only on virtualized hosts that report it
+                    ...(stealByTs.size ? [{
+                        label: 'Steal',
+                        data: user.timestamps.map(t => stealByTs.has(t) ? stealByTs.get(t) : null),
+                        borderColor: 'rgb(249, 115, 22)',
+                        backgroundColor: 'rgba(249, 115, 22, 0.1)',
+                        tension: 0.4
+                    }] : [])
                 ]
             },
             options: {
@@ -514,6 +535,58 @@
                                 return value.toFixed(1) + '%';
                             }
                         }
+                    }
+                }
+            }
+        });
+    }
+
+    // Update swap paging chart (pages/sec)
+    function updatePagingChart(hostId, pagingMetrics) {
+        const ctx = document.getElementById(`paging-chart-${hostId}`);
+        if (!ctx) return;
+
+        const pin = pagingMetrics.in || { timestamps: [], values: [] };
+        const pout = pagingMetrics.out || { timestamps: [], values: [] };
+
+        const chartKey = `paging-${hostId}`;
+        if (charts[chartKey]) {
+            charts[chartKey].destroy();
+        }
+
+        charts[chartKey] = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: pin.timestamps.map(t => new Date(t).toLocaleTimeString()),
+                datasets: [
+                    {
+                        label: 'Page in',
+                        data: pin.values,
+                        borderColor: 'rgb(59, 130, 246)',
+                        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        tension: 0.4
+                    },
+                    {
+                        label: 'Page out',
+                        data: pout.values,
+                        borderColor: 'rgb(239, 68, 68)',
+                        backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                        tension: 0.4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                aspectRatio: 2,
+                plugins: {
+                    legend: { display: true, position: 'top' }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        grace: '10%',
+                        title: { display: true, text: 'pages/s' }
                     }
                 }
             }

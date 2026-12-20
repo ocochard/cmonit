@@ -401,6 +401,9 @@ type SystemMetrics struct {
 	// Swap is disk space used when RAM is full
 	// High swap usage often indicates insufficient RAM
 	Swap SwapUsage `xml:"swap"`
+
+	// Paging is nil for agents older than Monit 6.0.
+	Paging *PagingUsage `xml:"paging"`
 }
 
 // LoadAverage contains load average values.
@@ -461,6 +464,17 @@ type CPUUsage struct {
 	// Wait is % of time waiting for I/O operations
 	// High wait = bottleneck in disk or network
 	Wait float64 `xml:"wait"`
+
+	// Steal is % of time the hypervisor ran another guest instead of this
+	// one. Nil when the agent's platform does not report it.
+	Steal *float64 `xml:"steal"`
+}
+
+// PagingUsage is the swap paging rate (Monit 6.0+, <paging> in <system>).
+// In and Out are pages per second, averaged by the agent.
+type PagingUsage struct {
+	In  uint64 `xml:"in"`
+	Out uint64 `xml:"out"`
 }
 
 // MemoryUsage contains RAM usage information.

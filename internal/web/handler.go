@@ -233,6 +233,11 @@ type SystemMetrics struct {
 	// Swap Usage
 	SwapPercent float64 // Swap usage percentage
 	SwapKB      int64   // Swap usage in KB
+
+	// Swap paging rate in pages/sec; HasPaging is false when no agent data exists
+	HasPaging bool
+	PagingIn  float64
+	PagingOut float64
 }
 
 // RemoteHostMetrics holds remote host service metrics (ICMP, Port, Unix socket).

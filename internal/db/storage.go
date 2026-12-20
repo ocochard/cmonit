@@ -859,6 +859,22 @@ func StoreSystemMetrics(db queryer, hostID string, service *parser.Service) erro
 	// We store both percentage and absolute values:
 	// - percent: easy to understand (45% used)
 	// - kilobyte: exact amount (useful for capacity planning)
+	// Optional metrics: only stored when the agent reports them, so a host
+	// without steal or paging has no series rather than a flat zero line.
+	if st := service.System.CPU.Steal; st != nil {
+		if err = StoreMetric(db, hostID, service.Name, "cpu", "steal", *st, collectedAt); err != nil {
+			return err
+		}
+	}
+	if pg := service.System.Paging; pg != nil {
+		if err = StoreMetric(db, hostID, service.Name, "paging", "in", float64(pg.In), collectedAt); err != nil {
+			return err
+		}
+		if err = StoreMetric(db, hostID, service.Name, "paging", "out", float64(pg.Out), collectedAt); err != nil {
+			return err
+		}
+	}
+
 	err = StoreMetric(db, hostID, service.Name, "memory", "percent", service.System.Memory.Percent, collectedAt)
 	if err != nil {
 		return err

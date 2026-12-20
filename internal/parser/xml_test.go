@@ -159,3 +159,35 @@ func TestMonitorWaitingBitStripped(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSystemPagingAndSteal(t *testing.T) {
+	sys := func(cpuExtra, paging string) string {
+		return `<?xml version="1.0" encoding="UTF-8"?><monit id="h1" incarnation="1" version="6.1.0"><server><id>h1</id></server><platform></platform>` +
+			`<services><service name="sys"><type>5</type><collected_sec>1</collected_sec><status>0</status><monitor>1</monitor>` +
+			`<system><load><avg01>0.1</avg01><avg05>0.1</avg05><avg15>0.1</avg15></load>` +
+			`<cpu><user>1.0</user><system>2.0</system>` + cpuExtra + `</cpu>` +
+			`<memory><percent>1.0</percent><kilobyte>1</kilobyte></memory><swap><percent>0.0</percent><kilobyte>0</kilobyte></swap>` +
+			paging + `</system></service></services></monit>`
+	}
+
+	st, err := ParseMonitXML([]byte(sys(`<steal>3.5</steal>`, `<paging><in>7</in><out>9</out></paging>`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := st.Services[0].System
+	if s.CPU.Steal == nil || *s.CPU.Steal != 3.5 {
+		t.Fatalf("steal = %v, want 3.5", s.CPU.Steal)
+	}
+	if s.Paging == nil || s.Paging.In != 7 || s.Paging.Out != 9 {
+		t.Fatalf("paging = %+v, want in 7 out 9", s.Paging)
+	}
+
+	st, err = ParseMonitXML([]byte(sys(``, ``)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = st.Services[0].System
+	if s.CPU.Steal != nil || s.Paging != nil {
+		t.Fatalf("absent steal/paging must stay nil, got %v %+v", s.CPU.Steal, s.Paging)
+	}
+}

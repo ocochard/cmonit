@@ -1099,6 +1099,14 @@ func getSystemMetricsForService(hostID, serviceName string) (*SystemMetrics, err
 				sm.MemoryKB = int64(value)
 			}
 
+		case "paging":
+			switch metricName {
+			case "in":
+				sm.PagingIn, sm.HasPaging = value, true
+			case "out":
+				sm.PagingOut, sm.HasPaging = value, true
+			}
+
 		case "swap":
 			switch metricName {
 			case "percent":

@@ -672,6 +672,23 @@
                             </div>
                         </div>
                     </div>
+
+                    {{if .SystemData.HasPaging}}
+                    <!-- Swap Paging -->
+                    <div class="mt-6">
+                        <h4 class="font-semibold mb-3">Swap Paging</h4>
+                        <div class="grid grid-cols-2 gap-4 text-sm">
+                            <div class="bg-gray-50 p-3 rounded">
+                                <span class="text-gray-500 block mb-1">Page in</span>
+                                <span class="font-semibold text-lg">{{printf "%.0f" .SystemData.PagingIn}} pages/s</span>
+                            </div>
+                            <div class="bg-gray-50 p-3 rounded">
+                                <span class="text-gray-500 block mb-1">Page out</span>
+                                <span class="font-semibold text-lg">{{printf "%.0f" .SystemData.PagingOut}} pages/s</span>
+                            </div>
+                        </div>
+                    </div>
+                    {{end}}
                 </div>
                 {{end}}
 

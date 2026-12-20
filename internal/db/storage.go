@@ -502,6 +502,62 @@ func RecordAvailabilityForAllHosts(db *sql.DB) error {
 	return nil
 }
 
+// adoptLegacyHostID renames a host stored as "<hostname>-0" to newID. Until the
+// parser read the <monit id= incarnation= version=> attributes (Monit 6.x
+// collector format), every such agent had an empty ID and incarnation 0 and was
+// keyed "<hostname>-0". It is a no-op unless that legacy row exists, has
+// incarnation 0, and newID is not taken.
+func adoptLegacyHostID(tx *sql.Tx, server *parser.Server, newID string) error {
+	if server.ID == "" || server.LocalHostname == "" {
+		return nil
+	}
+	oldID := fmt.Sprintf("%s-0", server.LocalHostname)
+	if oldID == newID {
+		return nil
+	}
+	var n int
+	err := tx.QueryRow(`SELECT COUNT(*) FROM hosts WHERE id = ? AND incarnation = 0
+		AND NOT EXISTS (SELECT 1 FROM hosts WHERE id = ?)`, oldID, newID).Scan(&n)
+	if err != nil || n == 0 {
+		return err
+	}
+
+	rows, err := tx.Query(`SELECT m.name FROM sqlite_master m
+		JOIN pragma_table_info(m.name) p ON p.name = 'host_id' WHERE m.type = 'table'`)
+	if err != nil {
+		return err
+	}
+	var tables []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			rows.Close()
+			return err
+		}
+		tables = append(tables, t)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+
+	// Children reference hosts(id) without ON UPDATE CASCADE; check the
+	// constraints at commit, when parent and children agree again.
+	if _, err := tx.Exec(`PRAGMA defer_foreign_keys = ON`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE hosts SET id = ? WHERE id = ?`, newID, oldID); err != nil {
+		return err
+	}
+	for _, t := range tables {
+		if _, err := tx.Exec(`UPDATE "`+t+`" SET host_id = ? WHERE host_id = ?`, newID, oldID); err != nil {
+			return fmt.Errorf("%s: %w", t, err)
+		}
+	}
+	log.Printf("[INFO] Host %s re-keyed from legacy ID %s to %s", server.LocalHostname, oldID, newID)
+	return nil
+}
+
 // StoreMonitEvent stores an event pushed by an agent. It returns false when the
 // event was already stored: agents resend queued events, and the unique index
 // on (host, service, subtype, collected time) turns a replay into a no-op.
@@ -1110,6 +1166,12 @@ func StoreMonitStatus(db *sql.DB, status *parser.MonitStatus) error {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback() // no-op if Commit succeeds
+
+	// Hosts stored before the parser read the <monit> id/incarnation attributes
+	// were keyed "<hostname>-0"; move them to the agent's real ID.
+	if err := adoptLegacyHostID(tx, &status.Server, hostID); err != nil {
+		return fmt.Errorf("failed to adopt legacy host ID: %w", err)
+	}
 
 	// Step 2: Store the host information
 	//

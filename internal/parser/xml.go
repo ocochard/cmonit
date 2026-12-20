@@ -25,6 +25,7 @@ import (
 	"fmt"          // Formatted I/O
 	"log"          // Logging
 	"os"           // Operating system functions
+	"strconv"
 	"time"         // Time and date functions
 )
 
@@ -1134,8 +1135,21 @@ type MonitStatusXML struct {
 
 // ToMonitStatus converts MonitStatusXML to the domain MonitStatus struct.
 func (msx *MonitStatusXML) ToMonitStatus() *MonitStatus {
+	// Monit 6.x (collector format) sends id, incarnation and version as
+	// attributes of <monit>, not inside <server>; older agents use <server>.
+	server := msx.Server
+	if server.ID == "" {
+		server.ID = msx.ID
+	}
+	if server.Incarnation == 0 && msx.Incarnation != "" {
+		server.Incarnation, _ = strconv.ParseInt(msx.Incarnation, 10, 64)
+	}
+	if server.Version == "" {
+		server.Version = msx.Version
+	}
+
 	ms := &MonitStatus{
-		Server:     msx.Server,
+		Server:     server,
 		Platform:   msx.Platform,
 		Services:   make([]Service, len(msx.ServicesWrapper.Services)),
 		HostGroups: msx.HostGroups,

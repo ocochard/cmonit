@@ -122,3 +122,63 @@ func TestStoreSystemMetricsOptionalStealAndPaging(t *testing.T) {
 		t.Errorf("latest paging out = %v, want 8", v)
 	}
 }
+
+// A host keyed "<hostname>-0" (parser read neither id nor incarnation) is
+// re-keyed to the agent's real ID with its history, on the first post that has it.
+func TestAdoptLegacyHostID(t *testing.T) {
+	d, err := InitDB(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	mk := func(id string, inc int64) *parser.MonitStatus {
+		return &parser.MonitStatus{
+			Server:   parser.Server{ID: id, LocalHostname: "web01", Incarnation: inc, Uptime: 100, Poll: 30, Version: "6.1.0", HTTPD: parser.HTTPDInfo{Address: "127.0.0.1", Port: 2812}},
+			Platform: parser.Platform{Name: "FreeBSD", CPU: 1},
+			Services: []parser.Service{{Name: "sys", Type: 5, Monitor: 1, CollectedSec: 1700000000,
+				System: &parser.SystemMetrics{CPU: parser.CPUUsage{User: 1}}}},
+			Events: []parser.MonitEvent{{CollectedSec: 1700000000, Service: "sys", Class: 2, Subtype: 28}},
+		}
+	}
+
+	if err := StoreMonitStatus(d, mk("", 0)); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	d.QueryRow(`SELECT id FROM hosts`).Scan(&id)
+	if id != "web01-0" {
+		t.Fatalf("legacy host id = %q", id)
+	}
+
+	if err := StoreMonitStatus(d, mk("abc123", 1700000000)); err != nil {
+		t.Fatal(err)
+	}
+	var hosts, old int
+	d.QueryRow(`SELECT COUNT(*), SUM(id = 'abc123') FROM hosts`).Scan(&hosts, &old)
+	if hosts != 1 || old != 1 {
+		t.Fatalf("hosts = %d, abc123 = %d; want 1, 1", hosts, old)
+	}
+	for _, tbl := range []string{"services", "metric_series", "latest_metrics", "events"} {
+		var legacy, moved int
+		d.QueryRow(`SELECT COALESCE(SUM(host_id = 'web01-0'),0), COALESCE(SUM(host_id = 'abc123'),0) FROM `+tbl).Scan(&legacy, &moved)
+		if legacy != 0 || moved == 0 {
+			t.Errorf("%s: legacy rows %d, moved rows %d", tbl, legacy, moved)
+		}
+	}
+	var inc int64
+	var ver string
+	d.QueryRow(`SELECT incarnation, version FROM hosts`).Scan(&inc, &ver)
+	if inc != 1700000000 || ver != "6.1.0" {
+		t.Errorf("incarnation %d version %q", inc, ver)
+	}
+
+	// Idempotent: a further post changes nothing.
+	if err := StoreMonitStatus(d, mk("abc123", 1700000000)); err != nil {
+		t.Fatal(err)
+	}
+	d.QueryRow(`SELECT COUNT(*) FROM hosts`).Scan(&hosts)
+	if hosts != 1 {
+		t.Fatalf("hosts after repeat = %d", hosts)
+	}
+}

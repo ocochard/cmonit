@@ -194,3 +194,17 @@ func TestParseSystemPagingAndSteal(t *testing.T) {
 		t.Fatalf("absent steal/paging must stay nil, got %v %+v", s.CPU.Steal, s.Paging)
 	}
 }
+
+// Monit 6.x collector format: id, incarnation and version are attributes of
+// <monit>; <server> has neither.
+func TestParseMonitRootAttributes(t *testing.T) {
+	xml := `<?xml version="1.0" encoding="UTF-8"?><monit id="abc123" incarnation="1700000000" version="6.1.0">` +
+		`<server><uptime>5</uptime><poll>30</poll><localhostname>web01</localhostname></server><platform></platform><services></services></monit>`
+	st, err := ParseMonitXML([]byte(xml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Server.ID != "abc123" || st.Server.Incarnation != 1700000000 || st.Server.Version != "6.1.0" {
+		t.Fatalf("server = id %q incarnation %d version %q", st.Server.ID, st.Server.Incarnation, st.Server.Version)
+	}
+}

@@ -427,12 +427,16 @@
 
         const user = cpuMetrics.user || { timestamps: [], values: [] };
         const system = cpuMetrics.system || { timestamps: [], values: [] };
-        // Steal appears only after the agent first reports it, so align it to
-        // the user series by timestamp rather than by index.
-        const stealByTs = new Map();
-        if (cpuMetrics.steal) {
-            cpuMetrics.steal.timestamps.forEach((t, i) => stealByTs.set(t, cpuMetrics.steal.values[i]));
-        }
+        // Optional series (steal, hardirq) appear only after the agent first
+        // reports them, so align them to the user series by timestamp rather
+        // than by index. Returns null when the host never reported the metric.
+        const optionalSeries = (m) => {
+            if (!m) return null;
+            const byTs = new Map(m.timestamps.map((t, i) => [t, m.values[i]]));
+            return user.timestamps.map(t => byTs.has(t) ? byTs.get(t) : null);
+        };
+        const steal = optionalSeries(cpuMetrics.steal);
+        const hardirq = optionalSeries(cpuMetrics.hardirq);
 
         const chartKey = `cpu-${hostId}`;
         if (charts[chartKey]) {
@@ -458,12 +462,18 @@
                         backgroundColor: 'rgba(168, 85, 247, 0.1)',
                         tension: 0.4
                     },
-                    // Steal exists only on virtualized hosts that report it
-                    ...(stealByTs.size ? [{
+                    ...(steal ? [{
                         label: 'Steal',
-                        data: user.timestamps.map(t => stealByTs.has(t) ? stealByTs.get(t) : null),
+                        data: steal,
                         borderColor: 'rgb(249, 115, 22)',
                         backgroundColor: 'rgba(249, 115, 22, 0.1)',
+                        tension: 0.4
+                    }] : []),
+                    ...(hardirq ? [{
+                        label: 'Hard IRQ',
+                        data: hardirq,
+                        borderColor: 'rgb(20, 184, 166)',
+                        backgroundColor: 'rgba(20, 184, 166, 0.1)',
                         tension: 0.4
                     }] : [])
                 ]

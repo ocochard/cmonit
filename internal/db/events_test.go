@@ -95,7 +95,7 @@ func TestStoreSystemMetricsOptionalStealAndPaging(t *testing.T) {
 		paging *parser.PagingUsage
 		want   int
 	}{
-		{"with", &steal, &parser.PagingUsage{In: 3, Out: 8}, 3},
+		{"with", &steal, &parser.PagingUsage{In: 3, Out: 8}, 6},
 		{"without", nil, nil, 0},
 	} {
 		st := statusWithEvents()
@@ -103,14 +103,14 @@ func TestStoreSystemMetricsOptionalStealAndPaging(t *testing.T) {
 		st.Server.LocalHostname = tc.host
 		st.Services = []parser.Service{{
 			Name: "sys", Type: 5, Monitor: 1, CollectedSec: 1700000000,
-			System: &parser.SystemMetrics{CPU: parser.CPUUsage{Steal: tc.steal}, Paging: tc.paging},
+			System: &parser.SystemMetrics{CPU: parser.CPUUsage{Steal: tc.steal, HardIRQ: tc.steal, SoftIRQ: tc.steal, Guest: tc.steal}, Paging: tc.paging},
 		}}
 		if err := StoreMonitStatus(d, st); err != nil {
 			t.Fatal(err)
 		}
 		var n int
 		d.QueryRow(`SELECT COUNT(*) FROM metric_series WHERE host_id = ? AND
-			((metric_type = 'cpu' AND metric_name = 'steal') OR metric_type = 'paging')`, tc.host).Scan(&n)
+			((metric_type = 'cpu' AND metric_name IN ('steal','hardirq','softirq','guest')) OR metric_type = 'paging')`, tc.host).Scan(&n)
 		if n != tc.want {
 			t.Errorf("%s: series = %d, want %d", tc.host, n, tc.want)
 		}

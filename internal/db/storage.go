@@ -861,8 +861,19 @@ func StoreSystemMetrics(db queryer, hostID string, service *parser.Service) erro
 	// - kilobyte: exact amount (useful for capacity planning)
 	// Optional metrics: only stored when the agent reports them, so a host
 	// without steal or paging has no series rather than a flat zero line.
-	if st := service.System.CPU.Steal; st != nil {
-		if err = StoreMetric(db, hostID, service.Name, "cpu", "steal", *st, collectedAt); err != nil {
+	for _, m := range []struct {
+		name string
+		val  *float64
+	}{
+		{"steal", service.System.CPU.Steal},
+		{"hardirq", service.System.CPU.HardIRQ},
+		{"softirq", service.System.CPU.SoftIRQ},
+		{"guest", service.System.CPU.Guest},
+	} {
+		if m.val == nil {
+			continue
+		}
+		if err = StoreMetric(db, hostID, service.Name, "cpu", m.name, *m.val, collectedAt); err != nil {
 			return err
 		}
 	}

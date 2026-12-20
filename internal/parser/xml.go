@@ -457,9 +457,12 @@ type CPUUsage struct {
 	// "nice" is a Unix command to run processes with lower priority
 	Nice float64 `xml:"nice"`
 
-	// HardIRQ is % of time handling hardware interrupts
-	// (only on some systems, mainly Linux)
-	HardIRQ float64 `xml:"hardirq"`
+	// HardIRQ, SoftIRQ and Guest are % of CPU time (hardware interrupts,
+	// software interrupts, running a guest VM). Nil when the agent's
+	// platform does not report them.
+	HardIRQ *float64 `xml:"hardirq"`
+	SoftIRQ *float64 `xml:"softirq"`
+	Guest   *float64 `xml:"guest"`
 
 	// Wait is % of time waiting for I/O operations
 	// High wait = bottleneck in disk or network

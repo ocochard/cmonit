@@ -170,13 +170,16 @@ func TestParseSystemPagingAndSteal(t *testing.T) {
 			paging + `</system></service></services></monit>`
 	}
 
-	st, err := ParseMonitXML([]byte(sys(`<steal>3.5</steal>`, `<paging><in>7</in><out>9</out></paging>`)))
+	st, err := ParseMonitXML([]byte(sys(`<steal>3.5</steal><hardirq>0.4</hardirq><softirq>0.6</softirq><guest>1.2</guest>`, `<paging><in>7</in><out>9</out></paging>`)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := st.Services[0].System
 	if s.CPU.Steal == nil || *s.CPU.Steal != 3.5 {
 		t.Fatalf("steal = %v, want 3.5", s.CPU.Steal)
+	}
+	if s.CPU.HardIRQ == nil || *s.CPU.HardIRQ != 0.4 || s.CPU.SoftIRQ == nil || *s.CPU.SoftIRQ != 0.6 || s.CPU.Guest == nil || *s.CPU.Guest != 1.2 {
+		t.Fatalf("hardirq/softirq/guest = %v %v %v", s.CPU.HardIRQ, s.CPU.SoftIRQ, s.CPU.Guest)
 	}
 	if s.Paging == nil || s.Paging.In != 7 || s.Paging.Out != 9 {
 		t.Fatalf("paging = %+v, want in 7 out 9", s.Paging)
@@ -187,7 +190,7 @@ func TestParseSystemPagingAndSteal(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = st.Services[0].System
-	if s.CPU.Steal != nil || s.Paging != nil {
+	if s.CPU.Steal != nil || s.CPU.HardIRQ != nil || s.CPU.SoftIRQ != nil || s.CPU.Guest != nil || s.Paging != nil {
 		t.Fatalf("absent steal/paging must stay nil, got %v %+v", s.CPU.Steal, s.Paging)
 	}
 }

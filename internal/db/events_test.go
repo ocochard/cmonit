@@ -1,6 +1,7 @@
 package db
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -180,5 +181,32 @@ func TestAdoptLegacyHostID(t *testing.T) {
 	d.QueryRow(`SELECT COUNT(*) FROM hosts`).Scan(&hosts)
 	if hosts != 1 {
 		t.Fatalf("hosts after repeat = %d", hosts)
+	}
+}
+
+// The real Monit 6.1.0 document stores without errors under its own ID.
+func TestStoreMonit61Fixture(t *testing.T) {
+	data, err := os.ReadFile("../parser/testdata/monit-6.1.0-status2.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := parser.ParseMonitXML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := InitDB(filepath.Join(t.TempDir(), "f.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := StoreMonitStatus(d, st); err != nil {
+		t.Fatal(err)
+	}
+	var id, ver string
+	var n int
+	d.QueryRow(`SELECT id, version FROM hosts`).Scan(&id, &ver)
+	d.QueryRow(`SELECT COUNT(*) FROM services`).Scan(&n)
+	if id != "0123456789abcdef0123456789abcdef" || ver != "6.1.0" || n != 7 {
+		t.Fatalf("host %q version %q services %d", id, ver, n)
 	}
 }

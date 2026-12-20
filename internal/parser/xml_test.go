@@ -7,6 +7,7 @@
 package parser
 
 import (
+	"bytes"
 	"os"      // File operations
 	"testing" // Testing framework
 )
@@ -26,9 +27,8 @@ func TestParseMonitXML(t *testing.T) {
 	// Read the sample XML file
 	// os.ReadFile() reads the entire file into a []byte
 	//
-	// This file should be created by running:
-	//   curl -u admin:monit http://localhost:2812/_status?format=xml > test-status.xml
-	data, err := os.ReadFile("../../test-status.xml")
+	// A sanitized capture of a Monit 6.1.0 agent's /_status2?format=xml.
+	data, err := os.ReadFile("testdata/monit-6.1.0-status2.xml")
 	if err != nil {
 		// File doesn't exist or can't be read
 		// t.Fatalf() fails the test and stops execution
@@ -206,5 +206,79 @@ func TestParseMonitRootAttributes(t *testing.T) {
 	}
 	if st.Server.ID != "abc123" || st.Server.Incarnation != 1700000000 || st.Server.Version != "6.1.0" {
 		t.Fatalf("server = id %q incarnation %d version %q", st.Server.ID, st.Server.Incarnation, st.Server.Version)
+	}
+}
+
+// monit-6.1.0-status2.xml is a real /_status2 document (the collector format)
+// from a Monit 6.1.0 agent on FreeBSD, sanitized (names, ids, credentials).
+func TestParseMonit61Fixture(t *testing.T) {
+	data, err := os.ReadFile("testdata/monit-6.1.0-status2.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := ParseMonitXML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv := st.Server
+	if srv.ID != "0123456789abcdef0123456789abcdef" || srv.Incarnation != 1797010927 || srv.Version != "6.1.0" ||
+		srv.LocalHostname != "web01" || srv.Poll != 30 {
+		t.Errorf("server = %+v", srv)
+	}
+	if st.Platform.Name != "FreeBSD" || st.Platform.CPU != 64 {
+		t.Errorf("platform = %+v", st.Platform)
+	}
+
+	wantTypes := map[string]int{"web01": 5, "zroot": 0, "Ethernet": 8, "temperature": 7, "sshd": 3, "nginx": 3, "metatron": 2}
+	if len(st.Services) != len(wantTypes) {
+		t.Fatalf("services = %d, want %d", len(st.Services), len(wantTypes))
+	}
+	for _, s := range st.Services {
+		if want, ok := wantTypes[s.Name]; !ok || s.Type != want {
+			t.Errorf("service %q type %d, want %d", s.Name, s.Type, want)
+		}
+		if s.Monitor < 0 || s.Monitor > 2 {
+			t.Errorf("service %q monitor %d outside 0..2", s.Name, s.Monitor)
+		}
+	}
+
+	var sys *Service
+	for i := range st.Services {
+		if st.Services[i].Type == 5 {
+			sys = &st.Services[i]
+		}
+	}
+	if sys == nil || sys.System == nil {
+		t.Fatal("no system service")
+	}
+	if sys.System.Paging == nil || sys.System.CPU.HardIRQ == nil {
+		t.Errorf("paging %+v hardirq %v: both are in the document", sys.System.Paging, sys.System.CPU.HardIRQ)
+	}
+	if sys.System.CPU.Steal != nil {
+		t.Errorf("steal = %v, not in the document", *sys.System.CPU.Steal)
+	}
+	if sys.System.Memory.Percent != 14.9 || sys.System.Load.Avg05 != 0.08 {
+		t.Errorf("memory %v load %v", sys.System.Memory.Percent, sys.System.Load.Avg05)
+	}
+}
+
+// An agent appends one <event> to the status document it posts.
+func TestParseMonit61FixtureWithEvent(t *testing.T) {
+	data, err := os.ReadFile("testdata/monit-6.1.0-status2.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := `<event><collected_sec>1797759951</collected_sec><collected_usec>597720</collected_usec>` +
+		`<service><![CDATA[metatron]]></service><type>2</type><id type="1">131072</id><state>2</state><action>1</action>` +
+		`<message><![CDATA[monitor action done]]></message></event>`
+	doc := bytes.Replace(data, []byte("</monit>"), []byte(ev+"</monit>"), 1)
+	st, err := ParseMonitXML(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Events) != 1 || st.Events[0].Service != "metatron" || st.Events[0].Class != 131072 ||
+		st.Events[0].Subtype != 1 || st.Events[0].State != 2 {
+		t.Fatalf("events = %+v", st.Events)
 	}
 }

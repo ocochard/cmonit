@@ -189,3 +189,14 @@ func TestMMonitStatusSummaryCountsHostsByAge(t *testing.T) {
 		t.Fatalf("summary = %v, want one host of each color", got)
 	}
 }
+
+func TestStatusMessagePrefersAgentText(t *testing.T) {
+	s := Service{Status: 0x200000}
+	if got := s.StatusMessage(); got != "Status changed" {
+		t.Errorf("legacy fallback = %q", got)
+	}
+	s.StatusText = "Status failed; exit status 1: boom"
+	if got := s.StatusMessage(); got != s.StatusText {
+		t.Errorf("with text = %q", got)
+	}
+}

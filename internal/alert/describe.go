@@ -197,3 +197,29 @@ func EventName(id int) string {
 	}
 	return monitEvents[id].Name
 }
+
+// StatusText describes the per-test state of a service for the UI: failed
+// tests (with the program's exit status and first output line) and changed
+// events, each named by its specific event type. It returns "" when the agent
+// sent no <errors> (Monit 6.0) or nothing is failed or changed, so callers fall
+// back to the legacy status bitmask text.
+func StatusText(svc *parser.Service) string {
+	if len(svc.Events) == 0 {
+		return ""
+	}
+	var parts []string
+	if len(eventsInState(svc, stateFailed)) > 0 {
+		parts = append(parts, capitalize(describeFailure(svc)))
+	}
+	for _, id := range changedIDs(svc) {
+		parts = append(parts, capitalize(eventText(id, true)))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func capitalize(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}

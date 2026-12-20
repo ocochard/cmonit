@@ -696,8 +696,9 @@ func StoreService(db queryer, hostID string, service *parser.Service) error {
 			memory_percent,
 			memory_kb,
 			collected_at,
-			last_seen
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			last_seen,
+			status_text
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(host_id, name) DO UPDATE SET
 			type = excluded.type,
 			status = excluded.status,
@@ -707,7 +708,8 @@ func StoreService(db queryer, hostID string, service *parser.Service) error {
 			memory_percent = excluded.memory_percent,
 			memory_kb = excluded.memory_kb,
 			collected_at = excluded.collected_at,
-			last_seen = excluded.last_seen
+			last_seen = excluded.last_seen,
+			status_text = excluded.status_text
 	`
 
 	// Get the collection timestamp from the service
@@ -748,6 +750,7 @@ func StoreService(db queryer, hostID string, service *parser.Service) error {
 		memoryKB,            // Memory usage in KB (for process services)
 		collectedAt,         // When Monit collected this data
 		now,                 // When we received/processed it
+		service.StatusText, // Per-test failure text; "" falls back to the legacy status bits
 	)
 
 	if err != nil {

@@ -702,7 +702,8 @@ func HandleServiceDetail(w http.ResponseWriter, r *http.Request) {
 func getServiceDetailData(hostID, serviceName string) (*ServiceDetailData, error) {
 	// Query service information
 	const serviceQuery = `
-		SELECT name, type, status, monitor, pid, cpu_percent, memory_percent, memory_kb, collected_at
+		SELECT name, type, status, monitor, pid, cpu_percent, memory_percent, memory_kb, collected_at,
+		       COALESCE(status_text, '')
 		FROM services
 		WHERE host_id = ? AND name = ?
 		ORDER BY collected_at DESC
@@ -720,6 +721,7 @@ func getServiceDetailData(hostID, serviceName string) (*ServiceDetailData, error
 		&svc.MemoryPercent,
 		&svc.MemoryKB,
 		&svc.CollectedAt,
+		&svc.StatusText,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("service not found: %w", err)

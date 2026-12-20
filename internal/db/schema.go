@@ -25,14 +25,14 @@ import (
 	"fmt"          // Formatted I/O
 	"log"          // Logging
 	"strings"
-	"time"         // Connection pool lifetime
+	"time" // Connection pool lifetime
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver, registers as "sqlite"
 )
 
 // currentSchemaVersion is the current database schema version.
 // Increment this when making schema changes that require migration.
-const currentSchemaVersion = 19
+const currentSchemaVersion = 20
 
 // SQL schema for the cmonit database
 //
@@ -175,6 +175,7 @@ const (
 		memory_kb INTEGER CHECK (memory_kb >= 0),
 		collected_at DATETIME,
 		last_seen DATETIME DEFAULT CURRENT_TIMESTAMP,
+		status_text TEXT,
 		FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE,
 		UNIQUE(host_id, name)
 	);`
@@ -1541,6 +1542,27 @@ func migrateSchema(db *sql.DB, fromVersion, toVersion int) error {
 				return err
 			}
 			log.Printf("[INFO] Successfully migrated to schema version 19")
+
+		case 19:
+			// services.status_text: per-test failure text computed at ingest.
+			log.Printf("[INFO] Migrating from v19 to v20: Adding services.status_text")
+
+			var n int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('services') WHERE name = 'status_text'`).Scan(&n); err != nil {
+				return fmt.Errorf("migration v19->v20 failed: %w", err)
+			}
+			if n == 0 {
+				if _, err := db.Exec(`ALTER TABLE services ADD COLUMN status_text TEXT`); err != nil {
+					return fmt.Errorf("migration v19->v20 failed: %w", err)
+				}
+			}
+
+			fromVersion = 20
+			err := setSchemaVersion(db, fromVersion)
+			if err != nil {
+				return err
+			}
+			log.Printf("[INFO] Successfully migrated to schema version 20")
 
 		default:
 			return fmt.Errorf("no migration path from version %d", fromVersion)

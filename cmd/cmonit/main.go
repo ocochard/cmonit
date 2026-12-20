@@ -1091,6 +1091,9 @@ func handleCollector(w http.ResponseWriter, r *http.Request) {
 	// 3. Extract and store metrics (metrics table)
 	//
 	// This is where all the data persistence happens!
+	for i := range status.Services {
+		status.Services[i].StatusText = alert.StatusText(&status.Services[i])
+	}
 	err = db.StoreMonitStatus(globalDB, status)
 	if err != nil {
 		// Database storage failed

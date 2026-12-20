@@ -316,6 +316,11 @@ type Service struct {
 	// StatusHint marks the legacy status bits that are only "changed".
 	Events []ServiceEvent `xml:"-"`
 
+	// StatusText is a per-test description of failed or changed tests, set
+	// by the collector (alert.StatusText) before storing. Empty means the UI
+	// falls back to the legacy status bits.
+	StatusText string `xml:"-"`
+
 	// System contains system-level metrics (CPU, memory, load, swap)
 	// Only present when Type == 5 (system service)
 	// xml:",omitempty" means: if this is nil/empty, don't include it in output

@@ -74,6 +74,7 @@ type Service struct {
 	StatusName    string    // Human-readable status ("OK", "Warning", "Critical")
 	StatusColor   string    // CSS color class ("green", "yellow", "red")
 	Monitor       int       // 0=not monitored, 1=monitored
+	StatusText    string    // Per-test status text from the agent ("" = use the legacy status bits)
 	PID           *int      // Process ID (for process services)
 	CPUPercent    *float64  // CPU usage % (for process services)
 	MemoryPercent *float64  // Memory usage % (for process services)
@@ -614,7 +615,8 @@ func getServicesForHost(hostID string) ([]Service, error) {
 	// ORDER BY type, name: Group by type, then alphabetically
 	// Include process metrics (pid, cpu_percent, memory_percent, memory_kb) for process services
 	const servicesQuery = `
-		SELECT name, type, status, monitor, pid, cpu_percent, memory_percent, memory_kb, collected_at
+		SELECT name, type, status, monitor, pid, cpu_percent, memory_percent, memory_kb, collected_at,
+		       COALESCE(status_text, '')
 		FROM services
 		WHERE host_id = ?
 		ORDER BY type, name
@@ -646,6 +648,7 @@ func getServicesForHost(hostID string) ([]Service, error) {
 			&svc.MemoryPercent,
 			&svc.MemoryKB,
 			&svc.CollectedAt,
+			&svc.StatusText,
 		)
 		if err != nil {
 			return nil, err
@@ -738,6 +741,9 @@ func getServiceStatusInfo(status int) (string, string) {
 // Monit status codes (from monit-5.35.2/src/event.h Event_Type enum):
 // These are bit flags that can be combined, but typically appear individually.
 func (s *Service) StatusMessage() string {
+	if s.StatusText != "" {
+		return s.StatusText
+	}
 	switch s.Status {
 	case 0:
 		return "OK"

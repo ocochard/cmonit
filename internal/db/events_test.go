@@ -1,10 +1,13 @@
 package db
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/ocochard/cmonit/internal/alert"
 	"github.com/ocochard/cmonit/internal/parser"
 )
 
@@ -235,5 +238,36 @@ func TestStoreMonit61EveryFixture(t *testing.T) {
 	d.QueryRow(`SELECT monitor FROM services WHERE name = 'smart'`).Scan(&monitor)
 	if n != 15 || monitor != 1 {
 		t.Fatalf("services %d, smart monitor %d; want 15 and 1", n, monitor)
+	}
+}
+
+func TestStoreServiceStatusText(t *testing.T) {
+	data, err := os.ReadFile("../parser/testdata/monit-6.1.0-every-status2.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := parser.ParseMonitXML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range st.Services {
+		st.Services[i].StatusText = alert.StatusText(&st.Services[i]) // as the collector does
+	}
+	d, err := InitDB(filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := StoreMonitStatus(d, st); err != nil {
+		t.Fatal(err)
+	}
+	var text, ok sql.NullString
+	d.QueryRow(`SELECT status_text FROM services WHERE name = 'inotify'`).Scan(&text)
+	d.QueryRow(`SELECT status_text FROM services WHERE name = 'sshd'`).Scan(&ok)
+	if !strings.HasPrefix(text.String, "Status failed; exit status 1: WARNING: inotify") {
+		t.Errorf("inotify status_text = %q", text.String)
+	}
+	if ok.String != "" {
+		t.Errorf("sshd status_text = %q, want empty", ok.String)
 	}
 }

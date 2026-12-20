@@ -502,6 +502,24 @@ func RecordAvailabilityForAllHosts(db *sql.DB) error {
 	return nil
 }
 
+// StoreMonitEvent stores an event pushed by an agent. It returns false when the
+// event was already stored: agents resend queued events, and the unique index
+// on (host, service, subtype, collected time) turns a replay into a no-op.
+func StoreMonitEvent(db queryer, hostID string, ev *parser.MonitEvent) (bool, error) {
+	collectedUs := ev.CollectedSec*1_000_000 + ev.CollectedUsec
+	res, err := db.Exec(`
+		INSERT OR IGNORE INTO events (
+			host_id, service_name, event_type, event_subtype, state, message, created_at, collected_us
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		hostID, ev.Service, ev.Class, ev.Subtype, ev.State, ev.Message,
+		time.Unix(ev.CollectedSec, ev.CollectedUsec*1000), collectedUs)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 // PruneOldData deletes metrics and events older than retentionDays.
 //
 // metrics/events are append-only time-series tables; without pruning they
@@ -1085,6 +1103,12 @@ func StoreMonitStatus(db *sql.DB, status *parser.MonitStatus) error {
 	if err != nil {
 		// Log warning but don't fail the entire operation
 		log.Printf("[WARN] Failed to store host groups for %s: %v", hostID, err)
+	}
+
+	for i := range status.Events {
+		if _, err := StoreMonitEvent(tx, hostID, &status.Events[i]); err != nil {
+			log.Printf("[WARN] Failed to store event for %s: %v", status.Events[i].Service, err)
+		}
 	}
 
 	// Step 3: Store all services

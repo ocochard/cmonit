@@ -66,6 +66,37 @@ type MonitStatus struct {
 	// Multiple <name> elements under <hostgroups>
 	// Example: <hostgroups><name>Workstation</name><name>FreeBSD</name></hostgroups>
 	HostGroups []string `xml:"hostgroups>name"`
+
+	// Events holds the event the agent attached to this POST, if any. Monit
+	// appends at most one <event> to the status XML it sends to M/Monit.
+	Events []MonitEvent `xml:"-"`
+}
+
+// MonitEvent is a state change pushed by a Monit agent (top-level <event>).
+//
+// <id type="N">C</id>: C is the legacy event class bitmask (understood by every
+// M/Monit version); the type attribute (Monit 6.1+) is the specific Event_Type,
+// absent for events converted from old queue files (Subtype is then 0).
+type MonitEvent struct {
+	CollectedSec  int64  `xml:"collected_sec"`
+	CollectedUsec int64  `xml:"collected_usec"`
+	Service       string `xml:"service"`
+	ServiceType   int    `xml:"type"`
+	Class         int    `xml:"-"`
+	Subtype       int    `xml:"-"`
+	State         int    `xml:"state"`
+	Action        int    `xml:"action"`
+	Message       string `xml:"message"`
+}
+
+// monitEventXML adds the id@type attribute that encoding/xml cannot read into
+// the plain Class field.
+type monitEventXML struct {
+	MonitEvent
+	ID struct {
+		Type  int `xml:"type,attr"`
+		Class int `xml:",chardata"`
+	} `xml:"id"`
 }
 
 // Server represents information about the Monit agent/daemon.
@@ -1074,6 +1105,7 @@ type MonitStatusXML struct {
 		Services []ServiceXML `xml:"service"`
 	} `xml:"services"`  // Monit sends services wrapped in <services> element
 	HostGroups  []string     `xml:"hostgroups>name"` // Host groups: <hostgroups><name>...</name></hostgroups>
+	Events     []monitEventXML `xml:"event"`
 }
 
 // ToMonitStatus converts MonitStatusXML to the domain MonitStatus struct.
@@ -1083,6 +1115,13 @@ func (msx *MonitStatusXML) ToMonitStatus() *MonitStatus {
 		Platform:   msx.Platform,
 		Services:   make([]Service, len(msx.ServicesWrapper.Services)),
 		HostGroups: msx.HostGroups,
+	}
+
+	for _, ex := range msx.Events {
+		ev := ex.MonitEvent
+		ev.Class = ex.ID.Class
+		ev.Subtype = ex.ID.Type
+		ms.Events = append(ms.Events, ev)
 	}
 
 	for i, svcXML := range msx.ServicesWrapper.Services {

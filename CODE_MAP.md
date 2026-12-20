@@ -11,7 +11,7 @@ cmd/cmonit/main.go          Entry point, two HTTP servers, daemon mode, signal h
 internal/
   config/config.go          TOML config loader with CLI override priority
   db/
-    schema.go               SQLite schema definition + incremental migrations (v1→v18)
+    schema.go               SQLite schema definition + incremental migrations (v1→v19)
     storage.go              All persistence logic (insert/update/query helpers)
   parser/
     xml.go                  Monit XML → Go structs, gzip + charset handling
@@ -79,7 +79,7 @@ Background goroutine every 60 s: `RecordAvailabilityForAllHosts()`.
 | services              | One row per (host, service) pair                  |
 | metric_series         | Dictionary: (host, service, type, name) -> id     |
 | metrics               | (series_id, ts, value), WITHOUT ROWID, unix seconds |
-| events                | State-change history                              |
+| events                | Agent-pushed events (deduped by host, service, subtype, collected_us) and cmonit restart events |
 | filesystem_metrics    | Disk space, inode, I/O per mount                  |
 | network_metrics       | Link state, speed, traffic per interface          |
 | file_metrics          | Permissions, size, checksum per watched file      |

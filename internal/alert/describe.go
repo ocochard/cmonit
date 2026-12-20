@@ -188,3 +188,12 @@ func firstLine(s string) string {
 	}
 	return s
 }
+
+// EventName returns the short test name ("memory", "pageout") of a Monit
+// Event_Type, or "" if id is unknown.
+func EventName(id int) string {
+	if id <= 0 || id >= len(monitEvents) {
+		return ""
+	}
+	return monitEvents[id].Name
+}

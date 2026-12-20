@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/ocochard/cmonit/internal/alert"
 )
 
 // HandleStatus serves the main status overview page.
@@ -462,7 +464,7 @@ func getEventsData(hostID string) (*EventsData, error) {
 
 	// Query events for this host (most recent first, limit to 100)
 	const eventsQuery = `
-		SELECT id, service_name, event_type, message, created_at
+		SELECT id, service_name, event_type, event_subtype, message, created_at
 		FROM events
 		WHERE host_id = ?
 		ORDER BY created_at DESC
@@ -479,11 +481,13 @@ func getEventsData(hostID string) (*EventsData, error) {
 
 	for rows.Next() {
 		var event Event
+		var subtype int
 
 		err := rows.Scan(
 			&event.ID,
 			&event.ServiceName,
 			&event.EventType,
+			&subtype,
 			&event.Message,
 			&event.CreatedAt,
 		)
@@ -492,6 +496,9 @@ func getEventsData(hostID string) (*EventsData, error) {
 		}
 
 		event.EventTypeName = getEventTypeName(event.EventType)
+		if name := alert.EventName(subtype); name != "" {
+			event.EventTypeName = name
+		}
 
 		events = append(events, event)
 	}

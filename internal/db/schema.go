@@ -31,7 +31,7 @@ import (
 
 // currentSchemaVersion is the current database schema version.
 // Increment this when making schema changes that require migration.
-const currentSchemaVersion = 18
+const currentSchemaVersion = 19
 
 // SQL schema for the cmonit database
 //
@@ -263,6 +263,12 @@ const (
 	//   - event_type: Type of event (integer from Monit)
 	//   - message: Human-readable description
 	//   - created_at: When the event occurred
+	//   - event_type: legacy Monit event class bitmask (what the UI maps to a name)
+	//   - event_subtype: specific Monit Event_Type (Monit 6.1+), 0 if unknown
+	//   - state: Monit event state (0 succeeded, 1 failed, 2 changed, 3 changed not)
+	//   - collected_us: agent-side time of the event in microseconds. Agents
+	//     resend queued events, so idx_events_dedupe makes a replay a no-op.
+	//     NULL for events cmonit generates itself (NULLs never collide).
 	//
 	// Index:
 	// - idx_events_time: Fast queries for recent events
@@ -276,6 +282,9 @@ const (
 		event_type INTEGER,
 		message TEXT,
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		event_subtype INTEGER NOT NULL DEFAULT 0,
+		state INTEGER,
+		collected_us INTEGER,
 		FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE
 	);`
 
@@ -292,7 +301,9 @@ const (
 	CREATE INDEX IF NOT EXISTS idx_events_time
 		ON events(created_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_events_host
-		ON events(host_id, created_at DESC);`
+		ON events(host_id, created_at DESC);
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_events_dedupe
+		ON events(host_id, service_name, event_subtype, collected_us);`
 
 	// createAlertTables creates the alerting tables.
 	//
@@ -1528,6 +1539,38 @@ func migrateSchema(db *sql.DB, fromVersion, toVersion int) error {
 				return err
 			}
 			log.Printf("[INFO] Successfully migrated to schema version 18")
+
+		case 18:
+			// Events pushed by agents are now stored with their specific type
+			// and deduplicated on (host, service, subtype, collected time).
+			log.Printf("[INFO] Migrating from v18 to v19: Adding event subtype, state and dedupe key")
+
+			for _, c := range []struct{ name, ddl string }{
+				{"event_subtype", "INTEGER NOT NULL DEFAULT 0"},
+				{"state", "INTEGER"},
+				{"collected_us", "INTEGER"},
+			} {
+				var n int
+				if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('events') WHERE name = ?`, c.name).Scan(&n); err != nil {
+					return fmt.Errorf("migration v18->v19 failed: %w", err)
+				}
+				if n > 0 {
+					continue
+				}
+				if _, err := db.Exec("ALTER TABLE events ADD COLUMN " + c.name + " " + c.ddl); err != nil {
+					return fmt.Errorf("migration v18->v19 failed: %w", err)
+				}
+			}
+			if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_events_dedupe ON events(host_id, service_name, event_subtype, collected_us)`); err != nil {
+				return fmt.Errorf("migration v18->v19 failed: %w", err)
+			}
+
+			fromVersion = 19
+			err := setSchemaVersion(db, fromVersion)
+			if err != nil {
+				return err
+			}
+			log.Printf("[INFO] Successfully migrated to schema version 19")
 
 		default:
 			return fmt.Errorf("no migration path from version %d", fromVersion)

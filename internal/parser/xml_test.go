@@ -118,3 +118,34 @@ func TestParseMonitXML(t *testing.T) {
 		}
 	}
 }
+
+func TestParseMonitEvent(t *testing.T) {
+	for _, tc := range []struct {
+		name, id       string
+		class, subtype int
+	}{
+		{"6.1+", `<id type="28">2</id>`, 2, 28},
+		{"legacy", `<id>2</id>`, 2, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			xml := `<?xml version="1.0" encoding="UTF-8"?><monit id="h1" incarnation="1" version="6.2.0">` +
+				`<server><id>h1</id><localhostname>web01</localhostname></server><platform></platform>` +
+				`<services></services>` +
+				`<event><collected_sec>1700000000</collected_sec><collected_usec>250</collected_usec>` +
+				`<service><![CDATA[sys]]></service><type>5</type>` + tc.id +
+				`<state>1</state><action>1</action><message><![CDATA[mem usage 90%]]></message></event></monit>`
+			st, err := ParseMonitXML([]byte(xml))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(st.Events) != 1 {
+				t.Fatalf("events = %d, want 1", len(st.Events))
+			}
+			ev := st.Events[0]
+			if ev.Class != tc.class || ev.Subtype != tc.subtype || ev.Service != "sys" ||
+				ev.State != 1 || ev.CollectedSec != 1700000000 || ev.CollectedUsec != 250 || ev.Message != "mem usage 90%" {
+				t.Fatalf("unexpected event: %+v", ev)
+			}
+		})
+	}
+}

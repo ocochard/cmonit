@@ -427,7 +427,7 @@
 
         const user = cpuMetrics.user || { timestamps: [], values: [] };
         const system = cpuMetrics.system || { timestamps: [], values: [] };
-        // Optional series (steal, hardirq) appear only after the agent first
+        // Optional series (steal, hardirq, softirq, guest) appear only after the agent first
         // reports them, so align them to the user series by timestamp rather
         // than by index. Returns null when the host never reported the metric.
         const optionalSeries = (m) => {
@@ -437,6 +437,8 @@
         };
         const steal = optionalSeries(cpuMetrics.steal);
         const hardirq = optionalSeries(cpuMetrics.hardirq);
+        const softirq = optionalSeries(cpuMetrics.softirq);
+        const guest = optionalSeries(cpuMetrics.guest);
 
         const chartKey = `cpu-${hostId}`;
         if (charts[chartKey]) {
@@ -474,6 +476,20 @@
                         data: hardirq,
                         borderColor: 'rgb(20, 184, 166)',
                         backgroundColor: 'rgba(20, 184, 166, 0.1)',
+                        tension: 0.4
+                    }] : []),
+                    ...(softirq ? [{
+                        label: 'Soft IRQ',
+                        data: softirq,
+                        borderColor: 'rgb(234, 179, 8)',
+                        backgroundColor: 'rgba(234, 179, 8, 0.1)',
+                        tension: 0.4
+                    }] : []),
+                    ...(guest ? [{
+                        label: 'Guest',
+                        data: guest,
+                        borderColor: 'rgb(99, 102, 241)',
+                        backgroundColor: 'rgba(99, 102, 241, 0.1)',
                         tension: 0.4
                     }] : [])
                 ]

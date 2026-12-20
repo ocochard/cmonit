@@ -210,3 +210,30 @@ func TestStoreMonit61Fixture(t *testing.T) {
 		t.Fatalf("host %q version %q services %d", id, ver, n)
 	}
 }
+
+// The waiting program check (`every` cron, monitor 5) used to fail the services
+// CHECK constraint and, with it, never be stored.
+func TestStoreMonit61EveryFixture(t *testing.T) {
+	data, err := os.ReadFile("../parser/testdata/monit-6.1.0-every-status2.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := parser.ParseMonitXML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := InitDB(filepath.Join(t.TempDir(), "e.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := StoreMonitStatus(d, st); err != nil {
+		t.Fatal(err)
+	}
+	var n, monitor int
+	d.QueryRow(`SELECT COUNT(*) FROM services`).Scan(&n)
+	d.QueryRow(`SELECT monitor FROM services WHERE name = 'smart'`).Scan(&monitor)
+	if n != 15 || monitor != 1 {
+		t.Fatalf("services %d, smart monitor %d; want 15 and 1", n, monitor)
+	}
+}

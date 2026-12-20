@@ -282,3 +282,31 @@ func TestParseMonit61FixtureWithEvent(t *testing.T) {
 		t.Fatalf("events = %+v", st.Events)
 	}
 }
+
+// monit-6.1.0-every-status2.xml: a 6.1.0 agent with 15 services, including a
+// program check with `every "0 * * * *"`. Monit ORs Monitor_Waiting (4) into
+// <monitor> between runs, so that service reports 5.
+func TestParseMonit61EveryFixture(t *testing.T) {
+	data, err := os.ReadFile("testdata/monit-6.1.0-every-status2.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte("<monitor>5</monitor>")) {
+		t.Fatal("fixture lost its waiting service (monitor 5)")
+	}
+	st, err := ParseMonitXML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Services) != 15 || st.Server.ID != "fedcba9876543210fedcba9876543210" {
+		t.Fatalf("services %d, id %q", len(st.Services), st.Server.ID)
+	}
+	for _, s := range st.Services {
+		if s.Monitor < 0 || s.Monitor > 2 {
+			t.Errorf("service %q monitor %d outside 0..2", s.Name, s.Monitor)
+		}
+		if s.Name == "smart" && (s.Type != 7 || s.Monitor != 1) {
+			t.Errorf("smart: type %d monitor %d, want 7 and 1", s.Type, s.Monitor)
+		}
+	}
+}
